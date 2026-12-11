@@ -35,6 +35,13 @@
     <link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png" />
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
     <link rel="stylesheet" href="styles.css?v=install-app-v3" />
+    <style>
+      /* Hide SVG label shields behind province names (fixes white box behind Gauteng) */
+      svg .province-name-shield,
+      svg .province-label-group rect {
+        display: none !important;
+      }
+    </style>
   </head>
   <body data-page="home">
     <div class="page-shell">
@@ -326,5 +333,73 @@
     <script src="maps.js"></script>
     <script src="script.js"></script>
     <script src="scroll-controls.js"></script>
+    <script>
+      // Hide label shields whenever they appear (covers asynchronous creation)
+      (function () {
+        const hideShields = () => {
+          document.querySelectorAll('rect.province-name-shield, .province-label-group rect').forEach(r => r.style.display = 'none');
+        };
+
+        // run immediately
+        hideShields();
+
+        // observe for newly added shields inside the map container
+        const svg = document.getElementById('saMapSvg');
+        if (!svg) {
+          // fallback: observe body
+          const observerFallback = new MutationObserver(hideShields);
+          observerFallback.observe(document.body, { childList: true, subtree: true });
+          return;
+        }
+
+        // adjust GAUTENG label if created inside the province later
+        const adjustGautengLabel = () => {
+          const texts = Array.from(svg.querySelectorAll('text.province-name'));
+          const target = texts.find(t => (t.textContent||'').trim().toUpperCase() === 'GAUTENG');
+          if (!target) return false;
+          target.setAttribute('x', '521.07');
+          target.setAttribute('y', String(297.46 - 14));
+          return true;
+        };
+
+        const observer = new MutationObserver((mutations) => {
+          for (const m of mutations) {
+            if (m.addedNodes && m.addedNodes.length) {
+              hideShields();
+              adjustGautengLabel();
+            }
+          }
+        });
+
+        observer.observe(svg, { childList: true, subtree: true });
+        
+          // As a fallback, repeatedly hide shields for a short period (covers race conditions)
+          let tries = 0;
+          const interval = setInterval(() => {
+            hideShields();
+            tries += 1;
+            if (tries > 15) clearInterval(interval);
+          }, 150);
+          // Also nudge Gauteng label into the province if it was created with the wrong coords
+          const adjustGautengLabel = () => {
+            const svg = document.getElementById('saMapSvg');
+            if (!svg) return false;
+            const texts = Array.from(svg.querySelectorAll('text.province-name'));
+            const target = texts.find(t => (t.textContent||'').trim().toUpperCase() === 'GAUTENG');
+            if (!target) return false;
+            // new coords (left 10px, down 12px)
+            target.setAttribute('x', '521.07');
+            // shift down; subtract 14 to place baseline appropriately for single-line tiny labels
+            target.setAttribute('y', String(297.46 - 14));
+            return true;
+          };
+
+          let adjustTries = 0;
+          const adjustInterval = setInterval(() => {
+            if (adjustGautengLabel() || adjustTries > 10) clearInterval(adjustInterval);
+            adjustTries += 1;
+          }, 120);
+      })();
+    </script>
   </body>
 </html>
